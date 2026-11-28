@@ -71,8 +71,8 @@ package game_pkg;
   // -------------------------------------------- UNITS --------------------------------------------
 
   // Units: a table of MAX_UNITS slots; a slot is empty when in_use = 0
-  localparam int MAX_UNITS = 8;
-  localparam int UNIT_INDEX_BITS = 3;
+  localparam int MAX_UNITS = 16;
+  localparam int UNIT_INDEX_BITS = 4;
   localparam int MOVES_BITS = 3;
   localparam int HP_BITS = 4;
   localparam logic [HP_BITS-1:0] MAX_HP = 4'd10;  // largest HP = HP bar length
