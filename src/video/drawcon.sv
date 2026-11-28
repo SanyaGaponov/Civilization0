@@ -19,6 +19,9 @@ module drawcon
   input  logic                        unit_selected,
   input  logic [ UNIT_INDEX_BITS-1:0] selected_unit,
   input  unit  [       MAX_UNITS-1:0] unit_table,
+  input  city  [      NUM_CITIES-1:0] city_table,
+  input  logic                        build_menu,            // picking what to build
+  input  logic [                 1:0] build_menu_type,
   // pixel colour, to vga_out
   output logic [                 3:0] r,
   output logic [                 3:0] g,
@@ -59,18 +62,33 @@ module drawcon
   // What is on this tile
   logic [  UNIT_INDEX_BITS:0] unit_on_tile;  // {found, index}
   logic [UNIT_INDEX_BITS-1:0] unit_index;
-  logic city_p1_here, city_p2_here, cursor_here;
+  logic [1:0] city_on_tile;  // {found, number}
+  logic city_here, cursor_here;
+  logic city_owner;
   assign unit_on_tile = find_unit(unit_table, tile_x, tile_y);
   assign unit_index   = unit_on_tile[UNIT_INDEX_BITS-1:0];
-  assign city_p1_here = (tile_x == CITY_P1_X) && (tile_y == CITY_P1_Y);
-  assign city_p2_here = (tile_x == CITY_P2_X) && (tile_y == CITY_P2_Y);
+  assign city_on_tile = find_city(tile_x, tile_y);
+  assign city_here    = city_on_tile[1];
+  assign city_owner   = city_table[city_on_tile[0]].owner;
   assign cursor_here  = (tile_x == cursor_x) && (tile_y == cursor_y);
+
+  // Ghost: the unit this city is about to make, drawn dim inside it.
+  // While the menu is open it follows the choice, otherwise the build running.
+  logic       ghost_here;
+  logic [1:0] ghost_type;
+  assign ghost_here = city_here && !unit_on_tile[UNIT_INDEX_BITS] &&
+                      ((build_menu && cursor_here) || city_table[city_on_tile[0]].building);
+  assign ghost_type = (build_menu && cursor_here) ? build_menu_type
+                                                  : city_table[city_on_tile[0]].build_type;
 
   // Sprite pixel: 16x16 sprite scaled to the tile, so drop the lowest SPRITE_SCALE bits
   logic [SPRITE_BITS-1:0] sprite_x, sprite_y;
   assign sprite_x         = x_in_tile[TILE_BITS-1-:SPRITE_BITS];  // x_in_tile[5:2]
   assign sprite_y         = y_in_tile[TILE_BITS-1-:SPRITE_BITS];
-  assign unit_sprite_addr = {unit_table[unit_index].unit_type, sprite_y, sprite_x};
+  // On a city tile no unit stands, so the ghost borrows the unit sprite port
+  logic [1:0] drawn_unit_type;
+  assign drawn_unit_type  = ghost_here ? ghost_type : unit_table[unit_index].unit_type;
+  assign unit_sprite_addr = {drawn_unit_type, sprite_y, sprite_x};
   assign city_sprite_addr = {SPRITE_CITY, sprite_y, sprite_x};
 
   // HP bar: one row of sprite pixels, up to MAX_HP segments
@@ -99,9 +117,12 @@ module drawcon
   logic [11:0] unit_owner_color;
   always_comb begin
     {blk_r, blk_g, blk_b} = 12'h000;
-    // city
-    if ((city_p1_here || city_p2_here) && city_sprite_pixel != '0)
-      {blk_r, blk_g, blk_b} = sprite_color(city_sprite_pixel, player_color(city_p2_here));
+    // city, in the colour of whoever owns it now
+    if (city_here && city_sprite_pixel != '0)
+      {blk_r, blk_g, blk_b} = sprite_color(city_sprite_pixel, player_color(city_owner));
+    // ghost of the unit being built, dim
+    if (ghost_here && unit_sprite_pixel != '0)
+      {blk_r, blk_g, blk_b} = dim(sprite_color(unit_sprite_pixel, player_color(city_owner)));
     // unit
     unit_owner_color = player_color(unit_table[unit_index].player_owner);
     if (unit_table[unit_index].player_owner == current_player && unit_table[unit_index].moves_left == '0)
@@ -112,6 +133,11 @@ module drawcon
     // HP bar: one segment per full HP; green if hp > k, else red
     if (unit_on_tile[UNIT_INDEX_BITS] && on_hp_bar && hp_segment < max_hp(unit_table[unit_index].unit_type))
       {blk_r, blk_g, blk_b} = (hp_segment < unit_table[unit_index].hp) ? HP_LEFT : HP_LOST;
+    // same bar on a building city: turns done (green) out of turns needed (red)
+    if (ghost_here && city_table[city_on_tile[0]].building && on_hp_bar &&
+        hp_segment < HP_BITS'(build_turns(city_table[city_on_tile[0]].build_type)))
+      {blk_r, blk_g, blk_b} = (hp_segment < HP_BITS'(city_table[city_on_tile[0]].progress))
+                            ? HP_LEFT : HP_LOST;
     // cursor
     if (cursor_here && on_cursor_frame) {blk_r, blk_g, blk_b} = player_color(current_player);
   end

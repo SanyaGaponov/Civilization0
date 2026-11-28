@@ -124,6 +124,9 @@ module game_top
   logic                       unit_selected;
   logic [UNIT_INDEX_BITS-1:0] selected_unit;
   unit  [      MAX_UNITS-1:0] unit_table;
+  city  [     NUM_CITIES-1:0] city_table;
+  logic                       build_menu;
+  logic [                1:0] build_menu_type;
   // SW0: one pulse per flip
   logic                       jump;
   slide_switch u_sw0 (
@@ -145,7 +148,10 @@ module game_top
     .current_player     (current_player),
     .unit_selected      (unit_selected),
     .selected_unit      (selected_unit),
-    .unit_table         (unit_table)
+    .unit_table         (unit_table),
+    .city_table         (city_table),
+    .build_menu         (build_menu),
+    .build_menu_type    (build_menu_type)
   );
 
   // Pixel colours
@@ -164,6 +170,9 @@ module game_top
     .unit_selected    (unit_selected),
     .selected_unit    (selected_unit),
     .unit_table       (unit_table),
+    .city_table       (city_table),
+    .build_menu       (build_menu),
+    .build_menu_type  (build_menu_type),
     .r                (r),
     .g                (g),
     .b                (b)

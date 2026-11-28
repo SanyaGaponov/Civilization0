@@ -55,17 +55,30 @@ package game_pkg;
     return p ? 12'h26F : 12'hE22;
   endfunction
 
-  // One hardcoded city per player
+  // Two cities at fixed places; city 0 starts as Player 1's, city 1 as Player 2's.
+  // The place never changes, the owner does: a city can be captured.
+  localparam int NUM_CITIES = 2;
   localparam logic [MAP_X_BITS-1:0] CITY_P1_X = 5'd3;
   localparam logic [MAP_Y_BITS-1:0] CITY_P1_Y = 5'd6;
   localparam logic [MAP_X_BITS-1:0] CITY_P2_X = 5'd16;
   localparam logic [MAP_Y_BITS-1:0] CITY_P2_Y = 5'd5;
 
-  function automatic logic [MAP_X_BITS-1:0] city_x(input logic p);
-    return p ? CITY_P2_X : CITY_P1_X;
+  function automatic logic [MAP_X_BITS-1:0] city_x(input logic c);
+    return c ? CITY_P2_X : CITY_P1_X;
   endfunction
-  function automatic logic [MAP_Y_BITS-1:0] city_y(input logic p);
-    return p ? CITY_P2_Y : CITY_P1_Y;
+  function automatic logic [MAP_Y_BITS-1:0] city_y(input logic c);
+    return c ? CITY_P2_Y : CITY_P1_Y;
+  endfunction
+
+  // city on tile (qx, qy): returns {found, number}
+  function automatic logic [1:0] find_city(input logic [MAP_X_BITS-1:0] qx,
+                                           input logic [MAP_Y_BITS-1:0] qy);
+    logic [1:0] r;
+    r = '0;
+    for (int c = NUM_CITIES - 1; c >= 0; c--) begin
+      if (qx == city_x(1'(c)) && qy == city_y(1'(c))) r = {1'b1, 1'(c)};
+    end
+    return r;
   endfunction
 
   // -------------------------------------------- UNITS --------------------------------------------
@@ -146,6 +159,16 @@ package game_pkg;
     return r;
   endfunction
 
+  // First empty slot: returns {found, index}
+  function automatic logic [UNIT_INDEX_BITS:0] find_free_slot(input unit [MAX_UNITS-1:0] u);
+    logic [UNIT_INDEX_BITS:0] r;
+    r = '0;
+    for (int i = MAX_UNITS - 1; i >= 0; i--) begin
+      if (!u[i].in_use) r = {1'b1, UNIT_INDEX_BITS'(i)};
+    end
+    return r;
+  endfunction
+
   // Next unit of 'player' after slot 'last', wrapping around: returns {found, index}
   function automatic logic [UNIT_INDEX_BITS:0] find_next_own_unit(
     input unit [MAX_UNITS-1:0] u, input logic player, input logic [UNIT_INDEX_BITS-1:0] last);
@@ -157,6 +180,38 @@ package game_pkg;
       if (u[idx].in_use && u[idx].player_owner == player) r = {1'b1, idx};
     end
     return r;
+  endfunction
+
+  // -------------------------------------------- CITIES --------------------------------------------
+
+  // A city builds one unit at a time. Pick a type, then its owner's turns are
+  // counted until the unit is ready; it then appears on the city tile.
+  localparam int BUILD_BITS = 3;  // progress counts 0..4
+
+  // Turns a unit takes to build
+  function automatic logic [BUILD_BITS-1:0] build_turns(input logic [1:0] t);
+    case (t)
+      U_SPEARMAN: return 3'd2;
+      U_ARCHER:   return 3'd3;
+      default:    return 3'd4;  // cavalry
+    endcase
+  endfunction
+
+  typedef struct packed {
+    logic                  owner;       // 0 = Player 1, 1 = Player 2
+    logic                  building;    // a unit is on the way
+    logic [1:0]            build_type;  // what is being built
+    logic [BUILD_BITS-1:0] progress;    // owner's turns spent so far
+  } city;
+
+  // Cities at reset: city 0 is Player 1's, city 1 is Player 2's, neither building
+  function automatic city initial_city(input int c);
+    city n;
+    n.owner      = (c == 0) ? 1'b0 : 1'b1;
+    n.building   = 1'b0;
+    n.build_type = U_SPEARMAN;
+    n.progress   = '0;
+    return n;
   endfunction
 
   // -------------------------------------------- SPRITES --------------------------------------------

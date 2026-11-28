@@ -27,6 +27,9 @@ module tb_game_ctrl;
   logic                       unit_selected;
   logic [UNIT_INDEX_BITS-1:0] selected_unit;
   unit  [      MAX_UNITS-1:0] unit_table;
+  city  [     NUM_CITIES-1:0] city_table;
+  logic                       build_menu;
+  logic [                1:0] build_menu_type;
 
   /* verilator lint_off PINCONNECTEMPTY */
   terrain_memory #(
@@ -51,7 +54,10 @@ module tb_game_ctrl;
     .current_player     (current_player),
     .unit_selected      (unit_selected),
     .selected_unit      (selected_unit),
-    .unit_table         (unit_table)
+    .unit_table         (unit_table),
+    .city_table         (city_table),
+    .build_menu         (build_menu),
+    .build_menu_type    (build_menu_type)
   );
 
   // Reference model
@@ -61,6 +67,12 @@ module tb_game_ctrl;
   logic [1:0] m_unit_type[MAX_UNITS];
   bit m_player, m_sel;
   int m_sidx, m_cx, m_cy;
+  // cities: owner, what they build and how far along; plus the build menu
+  bit m_city_owner[NUM_CITIES], m_city_building[NUM_CITIES];
+  logic [1:0] m_city_type[NUM_CITIES];
+  int m_city_prog[NUM_CITIES];
+  bit m_menu;
+  logic [1:0] m_menu_type;
 
   int errors;
 
@@ -69,9 +81,14 @@ module tb_game_ctrl;
     return -1;
   endfunction
 
-  function automatic int city_at(int x, int y);  // -1, 0 (Player 1) or 1 (Player 2)
+  function automatic int city_at(int x, int y);  // -1, or the city number 0 / 1
     if (x == int'(CITY_P1_X) && y == int'(CITY_P1_Y)) return 0;
     if (x == int'(CITY_P2_X) && y == int'(CITY_P2_Y)) return 1;
+    return -1;
+  endfunction
+
+  function automatic int free_slot();  // lowest empty unit slot, or -1
+    for (int i = 0; i < MAX_UNITS; i++) if (!m_valid[i]) return i;
     return -1;
   endfunction
 
@@ -98,19 +115,54 @@ module tb_game_ctrl;
     m_sidx   = 0;
     m_cx     = m_x[0];
     m_cy     = m_y[0];
+    for (int c = 0; c < NUM_CITIES; c++) begin
+      m_city_owner[c]    = (c != 0);
+      m_city_building[c] = 0;
+      m_city_type[c]     = U_SPEARMAN;
+      m_city_prog[c]     = 0;
+    end
+    m_menu      = 0;
+    m_menu_type = U_SPEARMAN;
   endtask
 
   task automatic model_end_turn();
+    int slot, done;
     m_player = !m_player;
     m_sel    = 0;
-    m_cx     = int'(city_x(m_player));
-    m_cy     = int'(city_y(m_player));
+    m_menu   = 0;
+    // cursor: a city they own, then their first unit (computed before any spawn)
+    for (int c = 0; c < NUM_CITIES; c++)
+      if (m_city_owner[c] == m_player) begin
+        m_cx = int'(city_x(1'(c)));
+        m_cy = int'(city_y(1'(c)));
+      end
     for (int i = MAX_UNITS - 1; i >= 0; i--)
       if (m_valid[i] && m_player_owner[i] == m_player) begin
         m_moves[i] = int'(moves_per_turn(m_unit_type[i]));
         m_cx       = m_x[i];
         m_cy       = m_y[i];  // cursor -> first own unit
       end
+    // builds of the player about to play move on; the lowest ready city spawns
+    done = -1;
+    slot = free_slot();
+    for (int c = NUM_CITIES - 1; c >= 0; c--)
+      if (m_city_owner[c] == m_player && m_city_building[c] &&
+          unit_at(int'(city_x(1'(c))), int'(city_y(1'(c)))) < 0 &&
+          m_city_prog[c] + 1 >= int'(build_turns(m_city_type[c]))) done = c;
+    for (int c = 0; c < NUM_CITIES; c++)
+      if (m_city_owner[c] == m_player && m_city_building[c] &&
+          m_city_prog[c] < int'(build_turns(m_city_type[c]))) m_city_prog[c]++;
+    if (done >= 0 && slot >= 0) begin
+      m_valid[slot]        = 1;
+      m_player_owner[slot] = m_player;
+      m_unit_type[slot]    = m_city_type[done];
+      m_x[slot]            = int'(city_x(1'(done)));
+      m_y[slot]            = int'(city_y(1'(done)));
+      m_moves[slot]        = int'(moves_per_turn(m_city_type[done]));
+      m_hp[slot]           = int'(max_hp(m_city_type[done]));
+      m_city_building[done] = 0;
+      m_city_prog[done]     = 0;
+    end
   endtask
 
   task automatic model_remove(int u);  // defeated: slot becomes empty
@@ -129,6 +181,18 @@ module tb_game_ctrl;
   task automatic model_press(int b);
     int bx, by, nx, ny, u, c;
     bit ok, left;
+    if (m_menu) begin  // picking what to build
+      c = city_at(m_cx, m_cy);
+      if (b == BTN_LEFT) m_menu_type = m_menu_type - 2'd1;
+      else if (b == BTN_RIGHT) m_menu_type = m_menu_type + 2'd1;
+      else if (b == BTN_CENTER) begin
+        m_city_building[c] = 1;
+        m_city_type[c]     = m_menu_type;
+        m_city_prog[c]     = 0;
+        m_menu             = 0;
+      end else m_menu = 0;  // up / down leaves
+      return;
+    end
     if (b == BTN_CENTER) begin
       if (m_sel) begin
         m_sel = 0;
@@ -139,8 +203,13 @@ module tb_game_ctrl;
             m_sel  = 1;
             m_sidx = u;
           end
-        end else if (city_at(m_cx, m_cy) < 0) begin
-          model_end_turn();  // empty tile; a city does nothing yet
+        end else if (city_at(m_cx, m_cy) >= 0) begin
+          if (m_city_owner[city_at(m_cx, m_cy)] == m_player) begin
+            m_menu      = 1;  // your own city: choose what to build
+            m_menu_type = m_city_type[city_at(m_cx, m_cy)];
+          end
+        end else begin
+          model_end_turn();  // empty tile
         end
       end
       return;
@@ -184,7 +253,12 @@ module tb_game_ctrl;
     end
     if (!is_walkable(map[ny*MAP_WIDTH+nx])) return;  // ocean, mountain
     if (unit_at(nx, ny) >= 0) return;  // own unit
-    if (city_at(nx, ny) == int'(!m_player)) return;  // enemy city
+    c = city_at(nx, ny);
+    if (c >= 0 && m_city_owner[c] != m_player) begin  // undefended enemy city: captured
+      m_city_owner[c]    = m_player;
+      m_city_building[c] = 0;
+      m_city_prog[c]     = 0;
+    end
     m_x[m_sidx] = nx;
     m_y[m_sidx] = ny;
     m_moves[m_sidx]--;
@@ -205,7 +279,14 @@ module tb_game_ctrl;
     bit bad;
     bad = (int'(cursor_x) != m_cx) || (int'(cursor_y) != m_cy) ||
           (current_player != m_player) || (unit_selected != m_sel) ||
-          (m_sel && int'(selected_unit) != m_sidx);
+          (m_sel && int'(selected_unit) != m_sidx) ||
+          (build_menu != m_menu) || (m_menu && build_menu_type != m_menu_type);
+    for (int c = 0; c < NUM_CITIES; c++) begin
+      if (city_table[c].owner != m_city_owner[c] ||
+          city_table[c].building != m_city_building[c] ||
+          int'(city_table[c].progress) != m_city_prog[c] ||
+          (m_city_building[c] && city_table[c].build_type != m_city_type[c])) bad = 1;
+    end
     for (int i = 0; i < MAX_UNITS; i++) begin
       if (unit_table[i].in_use != m_valid[i]) bad = 1;
       if (m_valid[i] && (unit_table[i].player_owner != m_player_owner[i] || int'(unit_table[i].x) != m_x[i] ||
@@ -303,8 +384,8 @@ module tb_game_ctrl;
     int from_dir[MAP_WIDTH * MAP_HEIGHT];
     int queue   [MAP_WIDTH * MAP_HEIGHT];
     int path    [                    64];
-    gx = int'(CITY_P2_X);
-    gy = int'(CITY_P2_Y) - 1;  // tile just above P2's city
+    gx = int'(CITY_P2_X) - 1;
+    gy = int'(CITY_P2_Y) - 1;  // tile just above P2's spearman
     // shortest path (BFS) over free land
     for (int i = 0; i < MAP_WIDTH * MAP_HEIGHT; i++) steps[i] = -1;
     head        = 0;
@@ -348,7 +429,7 @@ module tb_game_ctrl;
       cx -= dir_dx(path[k]);
       cy -= dir_dy(path[k]);
     end
-    $display("directed: P1 spearman walks %0d tiles to (%0d,%0d), next to P2's city", n_path, gx, gy);
+    $display("directed: P1 spearman walks %0d tiles to (%0d,%0d), above P2's spearman", n_path, gx, gy);
     // one step per turn; P2 passes
     for (int k = 0; k < n_path; k++) begin
       do_press(BTN_CENTER, -1);
@@ -356,12 +437,6 @@ module tb_game_ctrl;
       end_turn_if(0);
       pass_turn();
     end
-    // at the goal: moving into P2's city must be refused
-    do_press(BTN_CENTER, -1);
-    do_press(BTN_DOWN, -1);  // blocked by enemy city
-    do_press(BTN_LEFT, -1);  // step left: now above P2's spearman
-    end_turn_if(0);
-    pass_turn();  // P2 passes
     if (!fight) return;
     // attack P2's spearman (below): 10 HP, -3 per attack = 4 attacks
     for (int k = 0; k < 4; k++) begin
@@ -425,6 +500,58 @@ module tb_game_ctrl;
       $display("directed: all P1 moves used (spearman 2, archer 2, cavalry 4), turn passed automatically");
   endtask
 
+  // P1's city builds an archer: choose it, then wait for it to appear.
+  // A city advances when its owner's turn comes round, so each tick needs two passes.
+  task automatic directed_build();
+    int n_before, n_after;
+    n_before = 0;
+    for (int i = 0; i < MAX_UNITS; i++) if (m_valid[i]) n_before++;
+    do_press(BTN_LEFT, -1);  // cursor (4,6) -> P1's city (3,6)
+    do_press(BTN_CENTER, -1);  // open the build menu
+    if (!build_menu) begin
+      errors++;
+      $display("ERROR: directed test: centre on own city did not open the build menu");
+    end
+    do_press(BTN_RIGHT, -1);  // spearman -> archer
+    do_press(BTN_CENTER, -1);  // start building
+    if (!city_table[0].building || city_table[0].build_type != U_ARCHER) begin
+      errors++;
+      $display("ERROR: directed test: P1's city is not building an archer");
+    end
+    repeat (3) begin  // archers take 3 of P1's turns
+      pass_turn();
+      pass_turn();
+    end
+    n_after = 0;
+    for (int i = 0; i < MAX_UNITS; i++) if (unit_table[i].in_use) n_after++;
+    if (n_after != n_before + 1) begin
+      errors++;
+      $display("ERROR: directed test: no unit appeared (%0d units, expected %0d)", n_after, n_before + 1);
+    end
+    if (city_table[0].building) begin
+      errors++;
+      $display("ERROR: directed test: P1's city is still building");
+    end
+    if (errors == 0) $display("directed: P1's city built an archer in 3 turns, it stands in the city");
+  endtask
+
+  // After directed_meet(1) P2's city is undefended: walk in and take it.
+  task automatic directed_capture();
+    pass_turn();  // back to P1, cursor on its spearman at (15,4)
+    do_press(BTN_CENTER, -1);  // select
+    do_press(BTN_RIGHT, -1);  // -> (16,4)
+    do_press(BTN_DOWN, -1);  // -> (16,5), P2's empty city
+    if (city_table[1].owner != 1'b0) begin
+      errors++;
+      $display("ERROR: directed test: P2's city was not captured");
+    end
+    if (city_table[1].building) begin
+      errors++;
+      $display("ERROR: directed test: the captured city kept its build");
+    end
+    if (errors == 0) $display("directed: P1 walked into P2's empty city and captured it");
+  endtask
+
   task automatic restart();
     rst = 1'b1;
     repeat (2) @(negedge clk);
@@ -448,7 +575,10 @@ module tb_game_ctrl;
 
     directed_auto_end();  // turn ends automatically
     restart();
+    directed_build();  // a city builds a unit
+    restart();
     directed_meet(1'b1);  // P1 defeats P2's spearman
+    directed_capture();  // ... and takes the empty city
     restart();
     directed_meet(1'b0);
     directed_counter_kill();  // attacker dies from the counter-attack
