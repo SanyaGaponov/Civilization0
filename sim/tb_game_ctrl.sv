@@ -407,15 +407,16 @@ module tb_game_ctrl;
 
   // After reset: P1 uses all moves; the turn must pass by itself.
   task automatic directed_auto_end();
-    do_press(BTN_CENTER, -1);  // spearman (5,10) -> (7,10)
+    do_press(BTN_CENTER, -1);  // spearman (4,6) -> (6,6)
     repeat (2) do_press(BTN_RIGHT, -1);
-    repeat (3) do_press(BTN_LEFT, -1);  // cursor to the archer (4,9)
+    repeat (3) do_press(BTN_LEFT, -1);  // cursor over P1's city to the archer (3,5)
     do_press(BTN_UP, -1);
-    do_press(BTN_CENTER, -1);  // archer (4,9) -> (4,7)
+    do_press(BTN_CENTER, -1);  // archer (3,5) -> (3,3)
     repeat (2) do_press(BTN_UP, -1);
-    repeat (4) do_press(BTN_DOWN, -1);  // cursor to the cavalry (4,11)
-    do_press(BTN_CENTER, -1);  // cavalry (4,11) -> (4,15)
-    repeat (4) do_press(BTN_DOWN, -1);  // no moves left anywhere
+    repeat (4) do_press(BTN_DOWN, -1);  // cursor to the cavalry (3,7)
+    do_press(BTN_CENTER, -1);  // cavalry (3,7) -> (5,9)
+    repeat (2) do_press(BTN_DOWN, -1);
+    repeat (2) do_press(BTN_RIGHT, -1);  // no moves left anywhere
     if (current_player != 1'b1) begin
       errors++;
       $display("ERROR: directed test: turn did not pass after all P1 units moved");

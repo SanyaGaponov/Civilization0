@@ -17,7 +17,7 @@ module tb_screen;
   localparam int WIDTH = 1280;
   localparam int HEIGHT = 800;
 
-  localparam int TILE = 32;
+  localparam int TILE = 1 << TILE_BITS;
   localparam int HOLD = (1 << 20) + 16;  // longer than one button look
 
   // Board pins
@@ -157,7 +157,7 @@ module tb_screen;
         end
 
         // unit: first HP segment is green (HP >= 1)
-        if (unit_here[UNIT_INDEX_BITS] && frame[y0+28][x0+6] != 12'h0F0)
+        if (unit_here[UNIT_INDEX_BITS] && frame[y0+HP_BAR_TOP][x0+HP_BAR_LEFT] != 12'h0F0)
           error($sformatf("tile (%0d, %0d): unit without HP bar", tx, ty));
 
         // city without a unit on it: drawn in its owner's colour

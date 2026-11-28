@@ -1,7 +1,8 @@
 # Civilization0
 
 A small two-player Civilization-like game in SystemVerilog for the Digilent
-Nexys A7-100T, shown on a 1280×800 VGA monitor (32×20-tile map in the centre).
+Nexys A7-100T, shown on a 1280×800 VGA monitor (20×12 map of 64×64-pixel tiles,
+filling the screen apart from a 16-pixel band top and bottom).
 
 ## How to play
 
@@ -92,8 +93,9 @@ Everything runs on this one clock.
 
 ## Map
 
-Edit `maps/map.txt` (32×20 characters) and run `make mem`. Keep the tiles
-around the cities (`src/game_pkg.sv`) as land.
+Edit `maps/map.txt` (20×12 characters) and run `make mem`. Keep the tiles
+around the cities (`src/game_pkg.sv`) as land, and leave a walkable route
+between the two cities.
 
 | char | `~` | `.` | `,` | `f` | `h` | `^` |
 |---|---|---|---|---|---|---|
@@ -102,8 +104,8 @@ around the cities (`src/game_pkg.sv`) as land.
 ## Sprites
 
 `sprites/spearman.txt`, `archer.txt`, `cavalry.txt`, `city.txt`: 16×16
-characters each, drawn at 2× in a 32×32 tile. Leave the outer row/column free
-for the cursor and the two rows above the bottom one free for the HP bar.
+characters each, drawn at 4× in a 64×64 tile. Leave the outer row/column free
+for the cursor and row 14 (the second from the bottom) free for the HP bar.
 Run `make mem` after editing; check `mem/sprites_preview.png`.
 
 | char | `.` | `k` | `P` | `p` | `w` | `s` | `b` | `d` | `g` | `G` |

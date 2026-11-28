@@ -9,7 +9,7 @@ import sys
 from pngio import write_png
 
 MAP_W, MAP_H = 32, 32          # stored map size (as in game_pkg.sv)
-VISIBLE_W, VISIBLE_H = 32, 20  # playable tiles (red frame in the preview)
+VISIBLE_W, VISIBLE_H = 20, 12  # playable tiles (red frame in the preview)
 
 # char -> (terrain code, 12-bit colour), as in game_pkg.sv
 LEGEND = {
@@ -50,23 +50,16 @@ def main():
     with open(out + ".mem", "w") as f:
         f.write("\n".join(f"{v:x}" for v in flat) + "\n")
 
+    # Preview: the playable part only; the rest of the stored map is never drawn
+    if w > VISIBLE_W or h > VISIBLE_H:
+        print(f"{src}: warning: {w}x{h} tiles, only the first {VISIBLE_W}x{VISIBLE_H} are played")
     s = 8  # preview pixels per tile
     img = bytearray()
-    for py in range(MAP_H * s):
-        for px in range(MAP_W * s):
+    for py in range(VISIBLE_H * s):
+        for px in range(VISIBLE_W * s):
             c = COLOR[grid[py // s][px // s]]
             img += bytes((((c >> 8) & 0xF) * 17, ((c >> 4) & 0xF) * 17, (c & 0xF) * 17))
-
-    # Red frame: the playable part; outside it is padding
-    vis_w, vis_h = VISIBLE_W * s, VISIBLE_H * s
-    for py in range(MAP_H * s):
-        for px in range(MAP_W * s):
-            on_vertical = py < vis_h + 2 and (px in (0, 1) or px in (vis_w, vis_w + 1))
-            on_horizontal = px < vis_w + 2 and (py in (0, 1) or py in (vis_h, vis_h + 1))
-            if on_vertical or on_horizontal:
-                i = (py * MAP_W * s + px) * 3
-                img[i:i + 3] = b"\xff\x00\x00"
-    write_png(out + "_preview.png", MAP_W * s, MAP_H * s, img)
+    write_png(out + "_preview.png", VISIBLE_W * s, VISIBLE_H * s, img)
 
     print(f"{src}: {w}x{h} tiles drawn -> {out}.mem / _preview.png ({MAP_W}x{MAP_H} stored)")
 

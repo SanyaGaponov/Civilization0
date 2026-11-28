@@ -29,23 +29,26 @@ module drawcon
   localparam logic [11:0] HP_LEFT = 12'h0F0;  // green: HP left
   localparam logic [11:0] HP_LOST = 12'h800;  // red: HP lost
 
-  // Map area in the middle of the screen; black around it
-  localparam logic [10:0] MAP_RIGHT = 11'(MAP_LEFT + (PLAY_TILES_X << TILE_BITS));
-  localparam logic [9:0] MAP_BOTTOM = 10'(MAP_TOP + (PLAY_TILES_Y << TILE_BITS));
+  // Map area in the middle of the screen; black around it.
+  // The offset is subtracted first: above or left of the map the subtraction
+  // wraps to a large value, so one unsigned compare per axis covers both edges.
+  localparam int MAP_PIXELS_X = PLAY_TILES_X << TILE_BITS;
+  localparam int MAP_PIXELS_Y = PLAY_TILES_Y << TILE_BITS;
   logic on_map;
-  logic [9:0] map_x, map_y;  // pixel position inside the map
-  assign on_map = (draw_x >= 11'(MAP_LEFT)) && (draw_x < MAP_RIGHT) &&
-                  (draw_y >= 10'(MAP_TOP))  && (draw_y < MAP_BOTTOM);
-  assign map_x = 10'(draw_x - 11'(MAP_LEFT));
-  assign map_y = draw_y - 10'(MAP_TOP);
+  logic [TILE_BITS+MAP_X_BITS-1:0] map_x;  // pixel position inside the map
+  logic [TILE_BITS+MAP_Y_BITS-1:0] map_y;
+  assign map_x  = (TILE_BITS + MAP_X_BITS)'(draw_x - 11'(MAP_LEFT));
+  assign map_y  = (TILE_BITS + MAP_Y_BITS)'(draw_y - 10'(MAP_TOP));
+  assign on_map = (map_x < (TILE_BITS + MAP_X_BITS)'(MAP_PIXELS_X)) &&
+                  (map_y < (TILE_BITS + MAP_Y_BITS)'(MAP_PIXELS_Y));
 
-  // Tile under the pixel, and the pixel's position inside it (0..31)
+  // Tile under the pixel, and the pixel's position inside it (0..63)
   logic [MAP_X_BITS-1:0] tile_x;
   logic [MAP_Y_BITS-1:0] tile_y;
   logic [TILE_BITS-1:0] x_in_tile, y_in_tile;
-  assign tile_x            = map_x[TILE_BITS+:MAP_X_BITS];  // map_x[9:5]
-  assign tile_y            = map_y[TILE_BITS+:MAP_Y_BITS];  // map_y[9:5]
-  assign x_in_tile         = map_x[TILE_BITS-1:0];  // map_x[4:0]
+  assign tile_x            = map_x[TILE_BITS+:MAP_X_BITS];  // map_x[10:6]
+  assign tile_y            = map_y[TILE_BITS+:MAP_Y_BITS];  // map_y[10:6]
+  assign x_in_tile         = map_x[TILE_BITS-1:0];  // map_x[5:0]
   assign y_in_tile         = map_y[TILE_BITS-1:0];
   assign tile_terrain_addr = {tile_y, tile_x};
 
@@ -63,24 +66,28 @@ module drawcon
   assign city_p2_here = (tile_x == CITY_P2_X) && (tile_y == CITY_P2_Y);
   assign cursor_here  = (tile_x == cursor_x) && (tile_y == cursor_y);
 
-  // Sprite pixel: 16x16 sprite drawn 2x, so drop the lowest bit of the position
+  // Sprite pixel: 16x16 sprite scaled to the tile, so drop the lowest SPRITE_SCALE bits
   logic [SPRITE_BITS-1:0] sprite_x, sprite_y;
-  assign sprite_x         = x_in_tile[TILE_BITS-1-:SPRITE_BITS];  // x_in_tile[4:1]
+  assign sprite_x         = x_in_tile[TILE_BITS-1-:SPRITE_BITS];  // x_in_tile[5:2]
   assign sprite_y         = y_in_tile[TILE_BITS-1-:SPRITE_BITS];
   assign unit_sprite_addr = {unit_table[unit_index].unit_type, sprite_y, sprite_x};
   assign city_sprite_addr = {SPRITE_CITY, sprite_y, sprite_x};
 
-  // HP bar: rows 28-29, up to 10 segments of 2 px
+  // HP bar: one row of sprite pixels, up to MAX_HP segments
   logic               on_hp_bar;
   logic [HP_BITS-1:0] hp_segment;  // 0..9
-  assign on_hp_bar  = (y_in_tile >= 5'd28) && (y_in_tile <= 5'd29) &&
-                      (x_in_tile >= 5'd6)  && (x_in_tile <= 5'd25);
-  assign hp_segment = HP_BITS'((x_in_tile - 5'd6) >> 1);
+  assign on_hp_bar  = (y_in_tile >= TILE_BITS'(HP_BAR_TOP)) &&
+                      (y_in_tile <  TILE_BITS'(HP_BAR_TOP + HP_BAR_HEIGHT)) &&
+                      (x_in_tile >= TILE_BITS'(HP_BAR_LEFT)) &&
+                      (x_in_tile <  TILE_BITS'(HP_BAR_LEFT + MAX_HP * HP_SEG_WIDTH));
+  assign hp_segment = HP_BITS'((x_in_tile - TILE_BITS'(HP_BAR_LEFT)) >> SPRITE_SCALE);
 
-  // Cursor: 2-px frame at the tile edge
+  // Cursor: one sprite pixel wide frame at the tile edge
   logic on_cursor_frame;
-  assign on_cursor_frame = (x_in_tile <= 5'd1) || (x_in_tile >= 5'd30) ||
-                           (y_in_tile <= 5'd1) || (y_in_tile >= 5'd30);
+  assign on_cursor_frame = (x_in_tile <  TILE_BITS'(CURSOR_WIDTH)) ||
+                           (x_in_tile >= TILE_BITS'((1 << TILE_BITS) - CURSOR_WIDTH)) ||
+                           (y_in_tile <  TILE_BITS'(CURSOR_WIDTH)) ||
+                           (y_in_tile >= TILE_BITS'((1 << TILE_BITS) - CURSOR_WIDTH));
 
   // Half brightness
   function automatic logic [11:0] dim(input logic [11:0] c);

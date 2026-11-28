@@ -2,7 +2,7 @@
 package game_pkg;
 
   // Map geometry
-  localparam int TILE_BITS = 5;  // tile = 32x32 pixels
+  localparam int TILE_BITS = 6;  // tile = 64x64 pixels
   localparam int MAP_X_BITS = 5;  // stored map: 32 tiles wide
   localparam int MAP_Y_BITS = 5;  //             32 tiles high
   localparam int MAP_WIDTH = 1 << MAP_X_BITS;
@@ -42,13 +42,13 @@ package game_pkg;
 
   // -------------------------------------------- MAP --------------------------------------------
 
-  // Playable map: 32x20 tiles
-  localparam int PLAY_TILES_X = 32;
-  localparam int PLAY_TILES_Y = 20;
+  // Playable map: as many 64x64 tiles as fit on the 1280x800 screen
+  localparam int PLAY_TILES_X = 1280 >> TILE_BITS;  // 20
+  localparam int PLAY_TILES_Y = 800 >> TILE_BITS;  // 12
 
   // Map position on the 1280x800 screen: centred
-  localparam int MAP_LEFT = (1280 - (PLAY_TILES_X << TILE_BITS)) / 2;  // 128
-  localparam int MAP_TOP = (800 - (PLAY_TILES_Y << TILE_BITS)) / 2;  // 80
+  localparam int MAP_LEFT = (1280 - (PLAY_TILES_X << TILE_BITS)) / 2;  // 0
+  localparam int MAP_TOP = (800 - (PLAY_TILES_Y << TILE_BITS)) / 2;  // 16
 
   // Player colors
   function automatic logic [11:0] player_color(input logic p);
@@ -56,10 +56,10 @@ package game_pkg;
   endfunction
 
   // One hardcoded city per player
-  localparam logic [MAP_X_BITS-1:0] CITY_P1_X = 5'd4;
-  localparam logic [MAP_Y_BITS-1:0] CITY_P1_Y = 5'd10;
-  localparam logic [MAP_X_BITS-1:0] CITY_P2_X = 5'd27;
-  localparam logic [MAP_Y_BITS-1:0] CITY_P2_Y = 5'd9;
+  localparam logic [MAP_X_BITS-1:0] CITY_P1_X = 5'd3;
+  localparam logic [MAP_Y_BITS-1:0] CITY_P1_Y = 5'd6;
+  localparam logic [MAP_X_BITS-1:0] CITY_P2_X = 5'd16;
+  localparam logic [MAP_Y_BITS-1:0] CITY_P2_Y = 5'd5;
 
   function automatic logic [MAP_X_BITS-1:0] city_x(input logic p);
     return p ? CITY_P2_X : CITY_P1_X;
@@ -161,13 +161,22 @@ package game_pkg;
 
   // -------------------------------------------- SPRITES --------------------------------------------
 
-  // Sprites: 16x16 pixels, drawn 2x; one 4-bit palette index per pixel.
+  // Sprites: 16x16 pixels, drawn to fill a tile; one 4-bit palette index per pixel.
   // Sprite number = unit type (0-2); the city is sprite 3.
   localparam int SPRITE_BITS = 4;  // 16 pixels
   localparam int PIXEL_BITS = 4;
   localparam int NUM_SPRITES = 4;
   localparam int SPRITE_ADDR_BITS = 2 + 2 * SPRITE_BITS;  // {sprite, row, column}
   localparam logic [1:0] SPRITE_CITY = 2'd3;
+
+  // One sprite pixel is 2^SPRITE_SCALE screen pixels (4x in a 64x64 tile);
+  // everything drawn inside a tile is sized in sprite pixels and scales with it.
+  localparam int SPRITE_SCALE = TILE_BITS - SPRITE_BITS;
+  localparam int CURSOR_WIDTH = 1 << SPRITE_SCALE;  // cursor frame: the sprite's outer row
+  localparam int HP_BAR_TOP = 14 << SPRITE_SCALE;  // HP bar: sprite row 14
+  localparam int HP_BAR_HEIGHT = 1 << SPRITE_SCALE;
+  localparam int HP_SEG_WIDTH = 1 << SPRITE_SCALE;  // one segment per HP
+  localparam int HP_BAR_LEFT = 3 << SPRITE_SCALE;  // MAX_HP segments, centred in the tile
 
   // Palette (as in scripts/gen_sprites.py); 0 = transparent, 2/3 = owner colour
   function automatic logic [11:0] sprite_color(input logic [PIXEL_BITS-1:0] i, input logic [11:0] owner);
