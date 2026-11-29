@@ -45,10 +45,11 @@ read_xdc $root/constraints/nexys_a7.xdc
 # Synthesis and implementation
 synth_design -top game_top -part $part
 report_utilization -file $out/utilization_synth.rpt
-opt_design
-place_design
-phys_opt_design   ;# re-optimize the slowest paths after placement
-route_design
+opt_design      -directive Explore
+place_design    -directive ExtraTimingOpt
+phys_opt_design -directive AggressiveExplore  ;# fix slow paths, estimated wires
+route_design    -directive Explore
+phys_opt_design -directive AggressiveExplore  ;# again, with the real wire delays
 
 report_timing_summary -file $out/timing.rpt
 report_utilization    -file $out/utilization.rpt
