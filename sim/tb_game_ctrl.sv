@@ -30,6 +30,7 @@ module tb_game_ctrl;
   city  [     NUM_CITIES-1:0] city_table;
   logic                       build_menu;
   logic [                1:0] build_menu_type;
+  logic                       game_over, winner;
 
   /* verilator lint_off PINCONNECTEMPTY */
   terrain_memory #(
@@ -57,7 +58,9 @@ module tb_game_ctrl;
     .unit_table         (unit_table),
     .city_table         (city_table),
     .build_menu         (build_menu),
-    .build_menu_type    (build_menu_type)
+    .build_menu_type    (build_menu_type),
+    .game_over          (game_over),
+    .winner             (winner)
   );
 
   // Reference model
@@ -73,6 +76,7 @@ module tb_game_ctrl;
   int m_city_prog[NUM_CITIES];
   bit m_menu;
   logic [1:0] m_menu_type;
+  bit m_game_over, m_winner;
 
   int errors;
 
@@ -123,6 +127,8 @@ module tb_game_ctrl;
     end
     m_menu      = 0;
     m_menu_type = U_SPEARMAN;
+    m_game_over = 0;
+    m_winner    = 0;
   endtask
 
   task automatic model_end_turn();
@@ -180,7 +186,8 @@ module tb_game_ctrl;
 
   task automatic model_press(int b);
     int bx, by, nx, ny, u, c;
-    bit ok, left;
+    bit ok, left, all_mine;
+    if (m_game_over) return;  // frozen
     if (m_menu) begin  // picking what to build
       c = city_at(m_cx, m_cy);
       if (b == BTN_LEFT) m_menu_type = m_menu_type - 2'd1;
@@ -258,12 +265,22 @@ module tb_game_ctrl;
       m_city_owner[c]    = m_player;
       m_city_building[c] = 0;
       m_city_prog[c]     = 0;
+      all_mine           = 1;
+      for (int k = 0; k < NUM_CITIES; k++) if (m_city_owner[k] != m_player) all_mine = 0;
+      if (all_mine) begin  // every city taken: the game ends here
+        m_game_over = 1;
+        m_winner    = m_player;
+      end
     end
     m_x[m_sidx] = nx;
     m_y[m_sidx] = ny;
     m_moves[m_sidx]--;
     m_cx = nx;
     m_cy = ny;
+    if (m_game_over) begin
+      m_sel = 0;
+      return;
+    end
     if (m_moves[m_sidx] == 0) begin
       m_sel = 0;
       left  = 0;
@@ -280,7 +297,8 @@ module tb_game_ctrl;
     bad = (int'(cursor_x) != m_cx) || (int'(cursor_y) != m_cy) ||
           (current_player != m_player) || (unit_selected != m_sel) ||
           (m_sel && int'(selected_unit) != m_sidx) ||
-          (build_menu != m_menu) || (m_menu && build_menu_type != m_menu_type);
+          (build_menu != m_menu) || (m_menu && build_menu_type != m_menu_type) ||
+          (game_over != m_game_over) || (m_game_over && winner != m_winner);
     for (int c = 0; c < NUM_CITIES; c++) begin
       if (city_table[c].owner != m_city_owner[c] ||
           city_table[c].building != m_city_building[c] ||
@@ -549,7 +567,14 @@ module tb_game_ctrl;
       errors++;
       $display("ERROR: directed test: the captured city kept its build");
     end
-    if (errors == 0) $display("directed: P1 walked into P2's empty city and captured it");
+    if (!game_over || winner != 1'b0) begin
+      errors++;
+      $display("ERROR: directed test: taking the last city did not end the game for P1");
+    end
+    do_press(BTN_RIGHT, -1);  // frozen: nothing may move
+    do_press(BTN_CENTER, -1);
+    if (errors == 0)
+      $display("directed: P1 took P2's last city, won, and the board is frozen");
   endtask
 
   task automatic restart();
@@ -561,7 +586,8 @@ module tb_game_ctrl;
   endtask
 
   initial begin
-    int b, r;
+    int b, r, wins;
+    wins = 0;
     press  = '0;
     jump   = 1'b0;  // SW0 is not tested here
     errors = 0;
@@ -597,9 +623,15 @@ module tb_game_ctrl;
         if (rnd[7:6] == 2'b00) b = 1 + ((step / 2000) % 4);
       end
       do_press(b, step);
+      if (game_over) begin
+        wins++;
+        restart();  // a won game is frozen; start another so the run keeps testing
+      end
     end
 
-    if (errors == 0) $display("PASS: tb_game_ctrl, %0d random presses match the reference model", N_PRESSES);
+    if (errors == 0)
+      $display("PASS: tb_game_ctrl, %0d random presses match the reference model (%0d games won)",
+               N_PRESSES, wins);
     else $display("FAIL: tb_game_ctrl, %0d errors", errors);
     $finish;
   end

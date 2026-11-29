@@ -17,12 +17,15 @@ module game_ctrl
   output unit  [      MAX_UNITS-1:0] unit_table,
   output city  [     NUM_CITIES-1:0] city_table,
   output logic                       build_menu,       // picking what to build
-  output logic [                1:0] build_menu_type
+  output logic [                1:0] build_menu_type,
+  output logic                       game_over,        // one player holds every city
+  output logic                       winner
 );
 
-  localparam logic S_PLAY = 1'b0;
-  localparam logic S_END_TURN = 1'b1;
-  logic state;
+  localparam logic [1:0] S_PLAY = 2'd0;
+  localparam logic [1:0] S_END_TURN = 2'd1;
+  localparam logic [1:0] S_GAME_OVER = 2'd2;  // frozen: only reset restarts
+  logic [1:0] state;
 
   localparam unit P1_START_UNIT = initial_unit(0);  // cursor starts here
 
@@ -77,6 +80,15 @@ module game_ctrl
 
   logic capturing;  // this move takes an enemy city
   assign capturing = city_at_target[1] && city_table[city_at_target[0]].owner != current_player;
+
+  // Taking it wins the game if every other city is already ours
+  logic wins_now;
+  always_comb begin
+    wins_now = capturing;
+    for (int c = 0; c < NUM_CITIES; c++) begin
+      if (1'(c) != city_at_target[0] && city_table[c].owner != current_player) wins_now = 1'b0;
+    end
+  end
 
   logic [UNIT_INDEX_BITS-1:0] defender;
   logic                       can_attack;
@@ -163,6 +175,8 @@ module game_ctrl
       for (int c = 0; c < NUM_CITIES; c++) city_table[c] <= initial_city(c);
       build_menu      <= 1'b0;
       build_menu_type <= U_SPEARMAN;
+      game_over       <= 1'b0;
+      winner          <= 1'b0;
       cursor_x  <= P1_START_UNIT.x;
       cursor_y  <= P1_START_UNIT.y;
       last_jump <= UNIT_INDEX_BITS'(MAX_UNITS - 1);  // first flip starts at slot 0
@@ -230,6 +244,12 @@ module game_ctrl
                 unit_selected <= 1'b0;
                 if (!other_units_can_move) state <= S_END_TURN;
               end
+              if (wins_now) begin  // last city taken: the game is over
+                unit_selected <= 1'b0;
+                game_over     <= 1'b1;
+                winner        <= current_player;
+                state         <= S_GAME_OVER;
+              end
             end else if (arrow_pressed && can_attack) begin
               // attack: nobody moves; a unit at 0 HP is removed
               if (unit_table[defender].hp <= ATTACK_DAMAGE) unit_table[defender] <= '0;
@@ -270,6 +290,10 @@ module game_ctrl
           cursor_y  <= next_player_start_y;
           last_jump <= UNIT_INDEX_BITS'(MAX_UNITS - 1);  // new player: start at slot 0
           state     <= S_PLAY;
+        end
+
+        S_GAME_OVER: begin
+          state <= S_GAME_OVER;  // frozen; CPU RESET starts a new game
         end
 
         default: state <= S_PLAY;

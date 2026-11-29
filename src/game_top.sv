@@ -127,6 +127,7 @@ module game_top
   city  [     NUM_CITIES-1:0] city_table;
   logic                       build_menu;
   logic [                1:0] build_menu_type;
+  logic                       game_over, winner;
   // SW0: one pulse per flip
   logic                       jump;
   slide_switch u_sw0 (
@@ -151,7 +152,9 @@ module game_top
     .unit_table         (unit_table),
     .city_table         (city_table),
     .build_menu         (build_menu),
-    .build_menu_type    (build_menu_type)
+    .build_menu_type    (build_menu_type),
+    .game_over          (game_over),
+    .winner             (winner)
   );
 
   // Pixel colours
@@ -173,6 +176,8 @@ module game_top
     .city_table       (city_table),
     .build_menu       (build_menu),
     .build_menu_type  (build_menu_type),
+    .game_over        (game_over),
+    .winner           (winner),
     .r                (r),
     .g                (g),
     .b                (b)

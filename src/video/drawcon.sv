@@ -22,6 +22,8 @@ module drawcon
   input  city  [      NUM_CITIES-1:0] city_table,
   input  logic                        build_menu,            // picking what to build
   input  logic [                 1:0] build_menu_type,
+  input  logic                        game_over,
+  input  logic                        winner,
   // pixel colour, to vga_out
   output logic [                 3:0] r,
   output logic [                 3:0] g,
@@ -139,14 +141,19 @@ module drawcon
       {blk_r, blk_g, blk_b} = (hp_segment < HP_BITS'(city_table[city_on_tile[0]].progress))
                             ? HP_LEFT : HP_LOST;
     // cursor
-    if (cursor_here && on_cursor_frame) {blk_r, blk_g, blk_b} = player_color(current_player);
+    if (cursor_here && on_cursor_frame && !game_over)
+      {blk_r, blk_g, blk_b} = player_color(current_player);
   end
 
   // Outside the map: black. Inside: foreground wins where it is non-zero.
+  logic [11:0] tile_color;
   always_comb begin
+    if ({blk_r, blk_g, blk_b} != 12'h000) tile_color = {blk_r, blk_g, blk_b};
+    else tile_color = {bg_r, bg_g, bg_b};
+    // Game over: everything fades but what is painted in the winner's colour
+    if (game_over && tile_color != player_color(winner)) tile_color = dim(tile_color);
     if (!on_map) {r, g, b} = 12'h000;
-    else if ({blk_r, blk_g, blk_b} != 12'h000) {r, g, b} = {blk_r, blk_g, blk_b};
-    else {r, g, b} = {bg_r, bg_g, bg_b};
+    else {r, g, b} = tile_color;
   end
 
 endmodule
