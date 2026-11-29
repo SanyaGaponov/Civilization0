@@ -47,6 +47,7 @@ synth_design -top game_top -part $part
 report_utilization -file $out/utilization_synth.rpt
 opt_design
 place_design
+phys_opt_design   ;# re-optimize the slowest paths after placement
 route_design
 
 report_timing_summary -file $out/timing.rpt
